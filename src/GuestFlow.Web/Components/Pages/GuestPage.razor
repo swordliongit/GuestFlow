@@ -1,0 +1,79 @@
+@page "/r/{Token}"
+@using GuestFlow.Application
+@inject RequestService Requests
+@inject NavigationManager Nav
+
+@* Static server rendering on purpose: a guest on hotel Wi-Fi gets a plain HTML form that works on any phone,
+   with no WebSocket circuit to keep alive. *@
+
+<PageTitle>@T("title")</PageTitle>
+
+<div class="guest">
+    @if (_room is null)
+    {
+        <h1>QR</h1>
+        <p class="error">@_error</p>
+    }
+    else
+    {
+        <nav class="langs">
+            @foreach (var l in GuestText.Languages)
+            {
+                <a href="/r/@Token?lang=@l" class="@(l == _lang ? "active" : null)">@l.ToUpperInvariant()</a>
+            }
+        </nav>
+
+        <p class="room">@T("room") @_room.Number</p>
+        <h1>@T("title")</h1>
+
+        @if (Sent == 1)
+        {
+            <div class="sent">@T("sent")</div>
+            <a class="button" href="/r/@Token?lang=@_lang">@T("another")</a>
+        }
+        else
+        {
+            <form method="post" action="/r/@Token" enctype="multipart/form-data">
+                <AntiforgeryToken />
+                <input type="hidden" name="language" value="@_lang" />
+                <label>@T("text")
+                    <textarea name="text" required maxlength="1000" rows="5" placeholder="@T("placeholder")"></textarea>
+                </label>
+                <label>@T("name")
+                    <input name="guestName" maxlength="100" autocomplete="name" />
+                </label>
+                <label>@T("photo")
+                    <input type="file" name="photo" accept="image/jpeg,image/png,image/webp" capture="environment" />
+                </label>
+                <button type="submit">@T("send")</button>
+            </form>
+            <p class="privacy">@T("privacy")</p>
+        }
+    }
+</div>
+
+@code {
+    [Parameter] public string Token { get; set; } = "";
+    [SupplyParameterFromQuery(Name = "lang")] public string? Lang { get; set; }
+    [SupplyParameterFromQuery] public int? Sent { get; set; }
+    [CascadingParameter] public HttpContext? Http { get; set; }
+
+    private Domain.Requests.Room? _room;
+    private string _lang = "en";
+    private string? _error;
+
+    private string T(string key) => GuestText.Get(_lang, key);
+
+    protected override async Task OnInitializedAsync()
+    {
+        _lang = GuestText.Pick(Lang, Http?.Request.Headers.AcceptLanguage);
+        try
+        {
+            _room = await Requests.GetRoomByTokenAsync(Token);
+        }
+        catch (NotFoundException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+}

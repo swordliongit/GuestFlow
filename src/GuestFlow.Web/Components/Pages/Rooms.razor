@@ -1,0 +1,38 @@
+@page "/rooms"
+@attribute [Authorize]
+@using GuestFlow.Infrastructure.Persistence
+@using Microsoft.EntityFrameworkCore
+@using QRCoder
+@inject AppDbContext Db
+@inject NavigationManager Nav
+
+<PageTitle>Odalar ve QR kodları</PageTitle>
+
+<header class="board-head">
+    <h1>Odalar ve QR kodları</h1>
+    <a href="/board">← Pano</a>
+</header>
+
+<div class="qr-grid">
+    @foreach (var r in _rooms)
+    {
+        var url = Nav.ToAbsoluteUri($"/r/{r.QrToken}").ToString();
+        <figure>
+            @((MarkupString)Svg(url))
+            <figcaption>Oda @r.Number<br /><a href="@url" target="_blank">misafir sayfası</a></figcaption>
+        </figure>
+    }
+</div>
+
+@code {
+    private List<Domain.Requests.Room> _rooms = [];
+
+    protected override async Task OnInitializedAsync() =>
+        _rooms = await Db.Rooms.AsNoTracking().OrderBy(r => r.Number).ToListAsync();
+
+    private static string Svg(string url)
+    {
+        using var data = QRCodeGenerator.GenerateQrCode(url, QRCodeGenerator.ECCLevel.M);
+        return new SvgQRCode(data).GetGraphic(4);
+    }
+}

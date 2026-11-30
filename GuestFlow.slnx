@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/GuestFlow.Application/GuestFlow.Application.csproj" />
+    <Project Path="src/GuestFlow.Domain/GuestFlow.Domain.csproj" />
+    <Project Path="src/GuestFlow.Functions/GuestFlow.Functions.csproj" />
+    <Project Path="src/GuestFlow.Infrastructure/GuestFlow.Infrastructure.csproj" />
+    <Project Path="src/GuestFlow.Web/GuestFlow.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/GuestFlow.Tests/GuestFlow.Tests.csproj" />
+  </Folder>
+</Solution>

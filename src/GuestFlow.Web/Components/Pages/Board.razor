@@ -1,0 +1,154 @@
+@page "/board"
+@page "/"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@implements IAsyncDisposable
+@using GuestFlow.Application
+@using GuestFlow.Domain
+@using GuestFlow.Domain.Requests
+@inject IServiceScopeFactory Scopes
+@inject TimeProvider Clock
+
+<PageTitle>Talep panosu</PageTitle>
+
+<header class="board-head">
+    <h1>Talep panosu</h1>
+    <select @bind="Filter" @bind:after="RefreshAsync">
+        <option value="">Tüm departmanlar</option>
+        @foreach (var d in Enum.GetValues<Department>())
+        {
+            <option value="@d">@Labels.Of(d)</option>
+        }
+    </select>
+    <span class="who">@_staff</span>
+    <a href="/rooms">Odalar / QR</a>
+    <form method="post" action="/staff/logout"><AntiforgeryToken /><button class="link">Çıkış</button></form>
+</header>
+
+@if (_message is not null)
+{
+    <p class="toast">@_message</p>
+}
+
+@if (_items.Count == 0)
+{
+    <p class="empty">Açık talep yok.</p>
+}
+
+<div class="cards">
+    @foreach (var i in _items)
+    {
+        <article class="card @Css(i)">
+            <div class="meta">
+                <strong>Oda @i.RoomNumber</strong>
+                <span>@(i.Department is { } d ? Labels.Of(d) : "Yönlendiriliyor…")</span>
+                @if (i.Priority is { } p) { <span class="prio">@Labels.Of(p)</span> }
+                @if (i.EscalationLevel > 0) { <span class="esc">Yükseltildi ×@i.EscalationLevel</span> }
+                <span class="age">@Age(i.ReceivedAtUtc)</span>
+            </div>
+            <p class="summary">@(i.SummaryTr ?? i.Text)</p>
+            @if (i.Language != "tr" && i.SummaryTr is not null)
+            {
+                <details><summary>Misafirin yazdığı (@i.Language)</summary><p>@i.Text</p></details>
+            }
+            @if (i.TriagedByFallback)
+            {
+                <p class="fallback">Otomatik yönlendirilemedi, ön büro kontrol etmeli.</p>
+            }
+            <div class="actions">
+                @switch (i.Status)
+                {
+                    case RequestStatus.Triaged:
+                        <button @onclick="() => ActAsync(i.Id, claim: true)">Üstlen</button>
+                        break;
+                    case RequestStatus.Claimed:
+                        <span>@i.ClaimedBy ilgileniyor</span>
+                        @if (i.ClaimedBy == _staff)
+                        {
+                            <button @onclick="() => ActAsync(i.Id, claim: false)">Tamamlandı</button>
+                        }
+                        break;
+                }
+            </div>
+        </article>
+    }
+</div>
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState> Auth { get; set; } = default!;
+
+    private string Filter { get; set; } = "";
+    private IReadOnlyList<BoardItem> _items = [];
+    private string? _staff;
+    private string? _message;
+    private PeriodicTimer? _timer;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _staff = (await Auth).User.Identity?.Name;
+        await RefreshAsync();
+    }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (!firstRender) return;
+        // Polling keeps the board correct whichever process changed the data (web app or function app).
+        // See docs/decisions/0002-board-refresh.md for why this is polling and not SignalR yet.
+        _timer = new PeriodicTimer(TimeSpan.FromSeconds(3));
+        _ = PollAsync(_timer);
+    }
+
+    private async Task PollAsync(PeriodicTimer timer)
+    {
+        try
+        {
+            while (await timer.WaitForNextTickAsync())
+                await InvokeAsync(async () => { await RefreshAsync(); StateHasChanged(); });
+        }
+        catch (ObjectDisposedException) { }
+    }
+
+    private async Task RefreshAsync()
+    {
+        // A fresh scope (and DbContext) per refresh: a Blazor circuit lives for hours, a DbContext should not.
+        await using var scope = Scopes.CreateAsyncScope();
+        var dept = Enum.TryParse<Department>(Filter, out var d) ? d : (Department?)null;
+        _items = await scope.ServiceProvider.GetRequiredService<RequestService>().GetBoardAsync(dept);
+    }
+
+    private async Task ActAsync(Guid id, bool claim)
+    {
+        _message = null;
+        try
+        {
+            await using var scope = Scopes.CreateAsyncScope();
+            var svc = scope.ServiceProvider.GetRequiredService<RequestService>();
+            if (claim) await svc.ClaimAsync(id, _staff!);
+            else await svc.ResolveAsync(id, _staff!);
+        }
+        catch (Exception ex) when (ex is DomainException or ConflictException or NotFoundException)
+        {
+            _message = ex.Message;
+        }
+        await RefreshAsync();
+    }
+
+    private string Age(DateTimeOffset at)
+    {
+        var m = (int)(Clock.GetUtcNow() - at).TotalMinutes;
+        return m < 1 ? "şimdi" : m < 60 ? $"{m} dk" : $"{m / 60} sa {m % 60} dk";
+    }
+
+    private static string Css(BoardItem i) => i.EscalationLevel > 0 ? "escalated" : i.Priority switch
+    {
+        Priority.Urgent => "urgent",
+        Priority.High => "high",
+        _ => "",
+    };
+
+    public ValueTask DisposeAsync()
+    {
+        _timer?.Dispose();
+        return ValueTask.CompletedTask;
+    }
+}

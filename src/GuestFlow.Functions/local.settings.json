@@ -1,0 +1,10 @@
+{
+  "IsEncrypted": false,
+  "Values": {
+    "AzureWebJobsStorage": "UseDevelopmentStorage=true",
+    "FUNCTIONS_WORKER_RUNTIME": "dotnet-isolated",
+    "ServiceBus__fullyQualifiedNamespace": "",
+    "Database__Provider": "Sqlite",
+    "ConnectionStrings__GuestFlow": "Data Source=../GuestFlow.Web/App_Data/guestflow.db"
+  }
+}

@@ -1,0 +1,27 @@
+@page "/staff/login"
+
+<PageTitle>Personel girişi</PageTitle>
+
+<div class="guest">
+    <h1>Personel girişi</h1>
+    @if (Error == 1)
+    {
+        <p class="error">Erişim anahtarı hatalı.</p>
+    }
+    <form method="post" action="/staff/login">
+        <AntiforgeryToken />
+        <input type="hidden" name="returnUrl" value="@ReturnUrl" />
+        <label>Adınız
+            <input name="name" required maxlength="100" autocomplete="name" />
+        </label>
+        <label>Erişim anahtarı
+            <input name="accessKey" type="password" required autocomplete="current-password" />
+        </label>
+        <button type="submit">Giriş</button>
+    </form>
+</div>
+
+@code {
+    [SupplyParameterFromQuery] public int? Error { get; set; }
+    [SupplyParameterFromQuery] public string? ReturnUrl { get; set; }
+}
