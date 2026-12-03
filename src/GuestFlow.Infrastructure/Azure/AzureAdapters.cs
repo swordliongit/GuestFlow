@@ -20,6 +20,15 @@ public sealed class ServiceBusTriageQueue(ServiceBusSender sender) : ITriageQueu
         }, ct);
 }
 
+public sealed class ServiceBusEscalationScheduler(ServiceBusSender sender) : IEscalationScheduler
+{
+    public const string QueueName = "escalation";
+
+    // A scheduled message stays in the queue, invisible, until `at`; then the function receives it.
+    public Task ScheduleAsync(Guid requestId, DateTimeOffset at, CancellationToken ct = default) =>
+        sender.ScheduleMessageAsync(new ServiceBusMessage(requestId.ToString()) { ContentType = "text/plain" }, at, ct);
+}
+
 public sealed class BlobPhotoStore(BlobContainerClient container) : IPhotoStore
 {
     public const string ContainerName = "photos";

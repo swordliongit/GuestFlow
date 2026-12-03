@@ -85,6 +85,17 @@ public sealed class FakeClassifier : IRequestClassifier
     }
 }
 
+public sealed class FakeScheduler : IEscalationScheduler
+{
+    public List<(Guid Id, DateTimeOffset At)> Scheduled { get; } = [];
+
+    public Task ScheduleAsync(Guid requestId, DateTimeOffset at, CancellationToken ct = default)
+    {
+        Scheduled.Add((requestId, at));
+        return Task.CompletedTask;
+    }
+}
+
 public static class Services
 {
     public static readonly DateTimeOffset T0 = new(2026, 7, 1, 10, 0, 0, TimeSpan.Zero);
@@ -94,9 +105,9 @@ public static class Services
     public static RequestService Requests(AppDbContext db, FakeQueue q, FakePhotos p, TimeProvider clock) =>
         new(db, q, p, clock);
 
-    public static TriageService Triage(AppDbContext db, IRequestClassifier c, ITriageQueue q, TimeProvider clock) =>
-        new(db, c, q, clock, NullLogger<TriageService>.Instance);
+    public static TriageService Triage(AppDbContext db, IRequestClassifier c, ITriageQueue q, TimeProvider clock, IEscalationScheduler? s = null) =>
+        new(db, c, q, s ?? new FakeScheduler(), SlaPolicy.Default, clock, NullLogger<TriageService>.Instance);
 
-    public static SweepService Sweeps(AppDbContext db, IPhotoStore p, TimeProvider clock, RetentionOptions? r = null) =>
-        new(db, p, SlaPolicy.Default, r ?? new RetentionOptions(), clock, NullLogger<SweepService>.Instance);
+    public static SweepService Sweeps(AppDbContext db, IPhotoStore p, TimeProvider clock, RetentionOptions? r = null, IEscalationScheduler? s = null) =>
+        new(db, p, s ?? new FakeScheduler(), SlaPolicy.Default, r ?? new RetentionOptions(), clock, NullLogger<SweepService>.Instance);
 }

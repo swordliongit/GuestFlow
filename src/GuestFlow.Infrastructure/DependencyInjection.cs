@@ -53,12 +53,15 @@ public static class DependencyInjection
             services.AddSingleton<InProcessTriageQueue>();
             services.AddSingleton<ITriageQueue>(sp => sp.GetRequiredService<InProcessTriageQueue>());
             services.AddHostedService<InProcessTriageWorker>();
+            services.AddSingleton<IEscalationScheduler, LocalEscalationScheduler>();
         }
         else
         {
             services.AddSingleton(new ServiceBusClient(ns, credential));
-            services.AddSingleton(sp => sp.GetRequiredService<ServiceBusClient>().CreateSender(ServiceBusTriageQueue.QueueName));
-            services.AddSingleton<ITriageQueue, ServiceBusTriageQueue>();
+            services.AddSingleton<ITriageQueue>(sp => new ServiceBusTriageQueue(
+                sp.GetRequiredService<ServiceBusClient>().CreateSender(ServiceBusTriageQueue.QueueName)));
+            services.AddSingleton<IEscalationScheduler>(sp => new ServiceBusEscalationScheduler(
+                sp.GetRequiredService<ServiceBusClient>().CreateSender(ServiceBusEscalationScheduler.QueueName)));
         }
 
         var blobEndpoint = config["Azure:BlobEndpoint"];

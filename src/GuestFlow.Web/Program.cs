@@ -13,7 +13,9 @@ builder.Services.AddRazorComponents().AddInteractiveServerComponents();
 builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<ProblemHandler>();
-builder.Services.AddHealthChecks().AddDbContextCheck<AppDbContext>();
+// /health is liveness only: App Service pings it every minute, and a database check there would keep
+// the serverless database awake around the clock. /health/ready includes the database.
+builder.Services.AddHealthChecks().AddDbContextCheck<AppDbContext>(tags: ["ready"]);
 
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(o =>

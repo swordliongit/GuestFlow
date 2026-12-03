@@ -12,11 +12,43 @@ public sealed record RetentionOptions
     public TimeSpan KeepPersonalDataFor { get; init; } = TimeSpan.FromDays(30);
 }
 
-/// <summary>Periodic jobs. In Azure each runs as a timer-triggered function.</summary>
+/// <summary>Escalation checks and nightly maintenance.</summary>
 public sealed class SweepService(
-    IAppDbContext db, IPhotoStore photos, SlaPolicy sla, RetentionOptions retention, TimeProvider clock,
-    ILogger<SweepService> log)
+    IAppDbContext db, IPhotoStore photos, IEscalationScheduler escalations, SlaPolicy sla, RetentionOptions retention,
+    TimeProvider clock, ILogger<SweepService> log)
 {
+    /// <summary>
+    /// Runs when a request's claim window closes. Escalates it if still unclaimed and, unless it is
+    /// at the top level, schedules the next check one more window later. A claimed or resolved
+    /// request ends the chain. A message that arrives early just books the check again for the
+    /// right time, so redelivery and clock skew are harmless.
+    /// </summary>
+    public async Task CheckEscalationAsync(Guid requestId, CancellationToken ct = default)
+    {
+        var r = await db.Requests.SingleOrDefaultAsync(x => x.Id == requestId, ct);
+        if (r is null || r.Status != RequestStatus.Triaged || r.Priority is null || r.TriagedAtUtc is null)
+            return;
+
+        if (r.TryEscalate(sla, clock.GetUtcNow()))
+        {
+            try
+            {
+                await db.SaveChangesAsync(ct);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                return; // someone claimed it at this very moment
+            }
+            log.LogWarning("Request {RequestId} room {Room} escalated to level {Level}", r.Id, r.RoomNumber, r.EscalationLevel);
+        }
+
+        if (r.EscalationLevel >= GuestRequest.MaxEscalationLevel)
+            return;
+        var since = r.LastEscalatedAtUtc ?? r.TriagedAtUtc.Value;
+        await escalations.ScheduleAsync(r.Id, since + sla.ClaimWithin(r.Priority.Value), ct);
+    }
+
+    /// <summary>Safety net, run nightly: escalates anything whose scheduled check was lost.</summary>
     public async Task<int> EscalateOverdueAsync(CancellationToken ct = default)
     {
         var now = clock.GetUtcNow();

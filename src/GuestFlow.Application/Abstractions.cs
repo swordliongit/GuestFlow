@@ -30,3 +30,12 @@ public interface IPhotoStore
     Task<string> SaveAsync(Stream content, string contentType, CancellationToken ct = default);
     Task DeleteAsync(string blobName, CancellationToken ct = default);
 }
+
+/// <summary>
+/// Asks for an escalation check of one request at a given time. In Azure this is a Service Bus
+/// scheduled message, so nothing polls the database while the hotel is quiet.
+/// </summary>
+public interface IEscalationScheduler
+{
+    Task ScheduleAsync(Guid requestId, DateTimeOffset at, CancellationToken ct = default);
+}

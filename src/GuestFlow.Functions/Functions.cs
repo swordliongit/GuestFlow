@@ -22,25 +22,27 @@ public sealed class Functions(TriageService triage, SweepService sweeps, ILogger
         await triage.ProcessAsync(id, ct);
     }
 
-    [Function("EscalateOverdue")]
-    public async Task EscalateOverdue([TimerTrigger("0 */1 * * * *")] TimerInfo timer, CancellationToken ct)
+    /// <summary>A request's claim window has closed (Service Bus scheduled message).</summary>
+    [Function("EscalationCheck")]
+    public async Task EscalationCheck(
+        [ServiceBusTrigger("escalation", Connection = "ServiceBus")] string requestId, CancellationToken ct)
     {
-        var n = await sweeps.EscalateOverdueAsync(ct);
-        if (n > 0) log.LogInformation("Escalated {Count} requests", n);
+        if (Guid.TryParse(requestId, out var id))
+            await sweeps.CheckEscalationAsync(id, ct);
     }
 
-    [Function("RequeueStuck")]
-    public async Task RequeueStuck([TimerTrigger("0 */5 * * * *")] TimerInfo timer, CancellationToken ct)
+    /// <summary>
+    /// Weekly, Sunday 03:00 Turkey time (UTC+3, no DST). Each run wakes the serverless database for at
+    /// least its one-hour auto-pause delay, so maintenance runs as rarely as its jobs allow: retention is
+    /// 30 days, and escalations and re-queues normally happen through messages, this is only the net.
+    /// The previous per-minute timers kept the database awake around the clock.
+    /// </summary>
+    [Function("WeeklyMaintenance")]
+    public async Task WeeklyMaintenance([TimerTrigger("0 0 0 * * 0")] TimerInfo timer, CancellationToken ct)
     {
-        var n = await triage.RequeueStuckAsync(TimeSpan.FromMinutes(5), ct);
-        if (n > 0) log.LogWarning("Re-queued {Count} requests stuck in Received", n);
-    }
-
-    /// <summary>Nightly, 03:00 Turkey time (UTC+3, no DST).</summary>
-    [Function("AnonymizeExpired")]
-    public async Task AnonymizeExpired([TimerTrigger("0 0 0 * * *")] TimerInfo timer, CancellationToken ct)
-    {
-        var n = await sweeps.AnonymizeExpiredAsync(ct);
-        log.LogInformation("Anonymized {Count} requests past retention", n);
+        var anonymized = await sweeps.AnonymizeExpiredAsync(ct);
+        var requeued = await triage.RequeueStuckAsync(TimeSpan.FromMinutes(10), ct);
+        var escalated = await sweeps.EscalateOverdueAsync(ct);
+        log.LogInformation("Weekly maintenance: anonymized {Anonymized}, re-queued {Requeued}, escalated {Escalated}", anonymized, requeued, escalated);
     }
 }

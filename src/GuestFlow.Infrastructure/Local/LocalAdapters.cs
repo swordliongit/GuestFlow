@@ -40,6 +40,31 @@ public sealed class InProcessTriageWorker(InProcessTriageQueue queue, IServiceSc
     }
 }
 
+/// <summary>Local stand-in for Service Bus scheduled messages: waits, then runs the check in a fresh scope.</summary>
+public sealed class LocalEscalationScheduler(IServiceScopeFactory scopes, TimeProvider clock, ILogger<LocalEscalationScheduler> log)
+    : IEscalationScheduler
+{
+    public Task ScheduleAsync(Guid requestId, DateTimeOffset at, CancellationToken ct = default)
+    {
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var delay = at - clock.GetUtcNow();
+                if (delay > TimeSpan.Zero)
+                    await Task.Delay(delay, clock);
+                await using var scope = scopes.CreateAsyncScope();
+                await scope.ServiceProvider.GetRequiredService<SweepService>().CheckEscalationAsync(requestId);
+            }
+            catch (Exception ex)
+            {
+                log.LogError(ex, "Escalation check for {RequestId} failed", requestId);
+            }
+        });
+        return Task.CompletedTask;
+    }
+}
+
 public sealed class LocalPhotoStore(string root) : IPhotoStore
 {
     public async Task<string> SaveAsync(Stream content, string contentType, CancellationToken ct = default)

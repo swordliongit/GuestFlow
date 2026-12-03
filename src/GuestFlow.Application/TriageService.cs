@@ -5,7 +5,8 @@ using Microsoft.Extensions.Logging;
 namespace GuestFlow.Application;
 
 public sealed class TriageService(
-    IAppDbContext db, IRequestClassifier classifier, ITriageQueue queue, TimeProvider clock, ILogger<TriageService> log)
+    IAppDbContext db, IRequestClassifier classifier, ITriageQueue queue, IEscalationScheduler escalations,
+    SlaPolicy sla, TimeProvider clock, ILogger<TriageService> log)
 {
     /// <summary>
     /// Processes one queue message. Safe to run twice for the same id (at-least-once delivery).
@@ -46,6 +47,19 @@ public sealed class TriageService(
             {
                 // Another delivery of the same message won the race; its result stands.
                 log.LogInformation("Request {RequestId} was triaged concurrently", requestId);
+                return;
+            }
+
+            // One check when the claim window closes, instead of a sweep that polls every minute.
+            var due = request.TriagedAtUtc!.Value + sla.ClaimWithin(request.Priority!.Value);
+            try
+            {
+                await escalations.ScheduleAsync(request.Id, due, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // The nightly sweep escalates anything overdue, so a lost schedule is late, not lost.
+                log.LogError(ex, "Could not schedule escalation check for {RequestId}", requestId);
             }
         }
     }

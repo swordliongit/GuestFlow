@@ -16,6 +16,9 @@ param adminObjectId string
 @description('Entra login (UPN) of the same person, shown as SQL admin.')
 param adminLogin string
 
+@description('Database name. The SQL free offer allowance is per database (up to 10 per subscription).')
+param databaseName string = name
+
 var suffix = uniqueString(resourceGroup().id)
 var tags = { app: name }
 
@@ -107,6 +110,17 @@ resource bus 'Microsoft.ServiceBus/namespaces@2022-10-01-preview' = {
     minimumTlsVersion: '1.2'
   }
 
+  // Scheduled messages: one escalation check per request when its claim window closes.
+  resource escalation 'queues' = {
+    name: 'escalation'
+    properties: {
+      maxDeliveryCount: 5
+      lockDuration: 'PT1M'
+      deadLetteringOnMessageExpiration: true
+      defaultMessageTimeToLive: 'P1D'
+    }
+  }
+
   resource triage 'queues' = {
     name: 'triage'
     properties: {
@@ -144,14 +158,14 @@ resource sql 'Microsoft.Sql/servers@2023-08-01-preview' = {
   // Azure SQL free offer: serverless, 100k vCore-seconds and 32 GB per month at no cost.
   // When the allowance is used up the database pauses until next month instead of billing.
   resource db 'databases' = {
-    name: name
+    name: databaseName
     location: location
     tags: tags
     sku: { name: 'GP_S_Gen5', tier: 'GeneralPurpose', family: 'Gen5', capacity: 2 }
     properties: {
       useFreeLimit: true
       freeLimitExhaustionBehavior: 'AutoPause'
-      autoPauseDelay: 60
+      autoPauseDelay: 60 // the only value the free offer accepts
       minCapacity: json('0.5')
       maxSizeBytes: 34359738368
     }
@@ -184,7 +198,7 @@ resource webPlan 'Microsoft.Web/serverfarms@2024-04-01' = {
   properties: { reserved: true }
 }
 
-var sqlConnection = 'Server=tcp:${sql.properties.fullyQualifiedDomainName},1433;Database=${name};Authentication=Active Directory Managed Identity;User Id=${identity.properties.clientId};Encrypt=True;Connect Timeout=60'
+var sqlConnection = 'Server=tcp:${sql.properties.fullyQualifiedDomainName},1433;Database=${databaseName};Authentication=Active Directory Managed Identity;User Id=${identity.properties.clientId};Encrypt=True;Connect Timeout=60'
 
 var sharedSettings = [
   { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: insights.properties.ConnectionString }

@@ -7,6 +7,7 @@ using GuestFlow.Domain.Requests;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Mvc;
 
 namespace GuestFlow.Web;
@@ -64,7 +65,8 @@ public static class Endpoints
             return Results.Redirect("/staff/login");
         });
 
-        app.MapHealthChecks("/health");
+        app.MapHealthChecks("/health", new HealthCheckOptions { Predicate = _ => false });
+        app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = c => c.Tags.Contains("ready") });
     }
 
     private static bool FixedTimeEquals(string a, string b) =>
